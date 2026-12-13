@@ -10,17 +10,44 @@ This app is the printer's side: it takes one invoice and prints its receipt on t
 
 ## The contract with polish_payments
 
-polish_payments' hook, as agreed there; change both apps together. This app is built once polish_payments has the hook; the hook's data is agreed first, so this app needn't wait for the rest of polish_payments' side. What is still to settle is listed there ("The hook is agreed first").
+polish_payments' hook, agreed with the user (2026-12-13). This is a copy of polish_payments' [ROADMAP.md](https://github.com/MrPondi/polish_payments/blob/version-16/ROADMAP.md) ("The hook is agreed first"): change both together. This app is built against it, without waiting for the rest of polish_payments' side.
 
-- **In:** one invoice at a time, as plain data: the company (which says the printer), the lines (name, quantity, gross unit price, gross amount, VAT rate %, discount), the payments (Mode of Payment, amount), and the total. The payments are the invoice's allocated advances, each by its Payment Entry's Mode of Payment, as the shop's invoices have no payments of their own.
-- **Out**, one of, each with the exchange's log (polish_payments keeps it on the invoice):
-  - **Printed**, with the receipt's number, its date and time (the invoice takes them), and the printer's unique number;
-  - **Offline**: it couldn't connect, or the printer didn't answer before the receipt began. Nothing was sent. It is normal, as the printer is off most of the time: answered at once, never retried, never an error;
-  - **Refused**: nothing fiscal was printed, with the reason and its category (below): this app's own checks refused the invoice before sending (no code), or the printer rejected the receipt and it was cancelled (the printer's code and message);
+```python
+# this app's hooks.py; polish_payments calls the last app's: frappe.get_hooks("fiscal_printer")[-1]
+fiscal_printer = "posnet_connector.receipt.print_receipt"
+
+def print_receipt(receipt: dict) -> dict: ...
+
+receipt = {
+	"invoice": "ACC-SINV-2027-00012",  # for the connector's lock and log only
+	"company": "Prestige Garden",  # says which printer
+	"currency": "PLN",  # any other: Refused, invalid invoice
+	"lines": [  # the invoice's items, then its shipping and fees (a line per VAT rate)
+		{"name": "Robot koszący …", "qty": 1.0, "rate": 6699.0, "amount": 6699.0, "discount": 0.0, "vat_rate": 23.0},
+	],
+	"payments": [{"mode_of_payment": "Przelewy24", "amount": 6699.0}],  # the allocated advances
+	"total": 6699.0,  # the invoice's grand total
+}
+answer = {
+	"outcome": "Printed",  # or "Offline", "Refused", "Uncertain"
+	"receipt_no": "…", "printed_at": datetime,  # Poland's time, naive; Printed only
+	"printer_id": "…",  # the printer's unique number; Printed only
+	"category": "invalid_invoice",  # or "printer_failed"; Refused only
+	"code": None, "message": "…",  # the printer's code and message, or the connector's reason
+	"log": "…",  # the exchange, kept on the invoice
+}
+```
+
+- **In:** one invoice at a time, as plain data. An item's line is named by the ERPNext Item's name, the invoice line's `item_name`, and nothing else (decided): not the item code that ERPNext's print shows before it, nor the description. Amounts are gross, in the invoice's currency, rounded to the grosz; `rate` × `qty` − `discount` is `amount`, and the lines' amounts add up to `total`, as do the payments'. The payments are the invoice's allocated advances, each by its Payment Entry's Mode of Payment, as the shop's invoices have no payments of their own.
+- **Shipping and fees become lines in polish_payments**, not in this app. The invoice keeps them as Actual charges in its taxes table, their VAT split across the goods' rates by their share, as woocommerce_conduit books them. Before calling the hook, polish_payments turns each such charge into a line per VAT rate of the goods, named as the charge row ("Przesyłka" for shipping), the last line taking the grosz of rounding, and refuses an invoice whose charges don't reconcile. So `lines` are the invoice's items followed by those lines, and this app treats every line alike.
+- **Out**, one `outcome`, each with the exchange's `log` (polish_payments keeps it on the invoice):
+  - **Printed**, with `receipt_no`, `printed_at` (Poland's time, naive; the invoice takes it) and `printer_id`, the printer's unique number;
+  - **Offline**: it couldn't connect, the printer didn't answer before the receipt began, or the printer was busy (its lock held past the wait). Nothing was sent. It is normal, as the printer is off most of the time: answered at once, never retried, never an error;
+  - **Refused**: nothing fiscal was printed, with its `category` (below), `code` and `message`: this app's own checks refused the invoice before sending (no code), or the printer rejected the receipt and it was cancelled (the printer's code and message). The printer's clock disagreeing with the server's is Refused, printer failed;
   - **Uncertain**: the connection was lost after the receipt began, and its outcome couldn't be read back.
 - **Every failure has one of three categories** (decided), which polish_payments writes on the invoice and this app's banner shows:
-  1. **Invalid invoice**: this app's checks, before anything is sent (the lines don't add up to the total, a VAT rate without a slot, a Mode of Payment without a type). A bulk Submit carries on with the next invoice.
-  2. **Printer failed**: Offline, Uncertain, or a Refused by the printer. A bulk Submit stops: the rest of the run aren't sent.
+  1. **Invalid invoice** (`invalid_invoice`): this app's checks, before anything is sent (a currency other than PLN, the lines or payments not adding up to the total, a VAT rate without a slot, a Mode of Payment without a type). A bulk Submit carries on with the next invoice.
+  2. **Printer failed** (`printer_failed` on a Refused): Offline, Uncertain, a Refused by the printer, or its clock disagreeing with the server's. A bulk Submit stops: the rest of the run aren't sent.
   3. **Not tried**: an earlier invoice of the run failed at the printer (2), so nothing was sent for this one. polish_payments answers it without calling the hook.
 - **This app never writes the Sales Invoice.** polish_payments writes the outcome, and keeps the marker that catches a process killed mid-receipt.
 - **A bulk Submit tries the printer once.** The first failure at the printer makes the rest of the run fail without connecting again (polish_payments remembers it), so a batch never waits out a timeout per invoice.
@@ -80,22 +107,24 @@ From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the
 
 ## Phase 1: receipts (the hook)
 
-Built once polish_payments has the hook, and tried together with it.
+Built against the contract above, with a fake polish_payments call in the tests; tried together with polish_payments once it calls the hook.
 
 - **Before a receipt:**
+  - The printer's lock (one per printer) is waited for a few seconds; still held, it is **Offline**.
   - Connect and read `sdev`, `sprn` and `strns`. No connection or no answer means **Offline**.
   - A receipt left open (`strns` `to` 1, from a crash) is cancelled with `prncancel`: it never ended, so it is no sale. The log says so.
-  - Check that the printer's clock agrees with the server's, as the invoice takes the receipt's date.
+  - Check that the printer's clock agrees with the server's, as the invoice takes the receipt's date. Otherwise **Refused**, printer failed.
 - **The receipt:**
   - `trinit bm0`.
-  - A `trline` per line: the item's name cut to 40 characters, the VAT slot from the rate, the gross price and quantity, and the line's gross total. A discount goes in `rw`.
+  - A `trline` per line: its `name` cut to 40 characters (stable, as the printer refuses a name it sold before at another VAT rate), the VAT slot from the rate, the gross price and quantity, and the line's gross total. A discount goes in `rw`.
   - A `trpayment` per payment, by its Mode of Payment's type.
   - `trend`, with the total and the payments.
   - Then `scnt` for the receipt's number and the printer's unique number: **Printed**.
 - **Checked before sending anything:**
-  - The lines must add up to the total, to the grosz.
+  - The currency must be PLN.
+  - The lines must add up to the total, to the grosz, each line's `rate` × `qty` − `discount` to its `amount`, and the payments to the total.
   - Every rate must have a slot, and every Mode of Payment a type.
-  - Otherwise it is Refused, with nothing sent.
+  - Otherwise it is Refused, invalid invoice, with nothing sent.
 - **A dropped connection, once the receipt began:**
   - Reconnect a few times within a minute.
   - Repeat the last answer with `rpt`, and read `strns` and `scnt`.
@@ -117,6 +146,6 @@ Built once polish_payments has the hook, and tried together with it.
 - **The firmware and its specification:** which version the Temo Online runs, and the matching programmer's instructions from Posnet.
 - **A printer to try code on:** a non-fiscalised unit or an emulator from Posnet, as the shop's printer prints only real receipts.
 - **The daily report:** printed by staff on the printer, or by this app? Ask the accountant.
-- **The names on the receipt:** the Item's name (stable, at most 40 characters) or the shop's product name? The printer refuses a name it sold before at another VAT rate, so names must not change rate.
+- **One name at two VAT rates** (polish_payments' to settle): shipping split over goods at 23% and 8% gives two lines both named "Przesyłka", but the printer refuses a name it sold before at another VAT rate. The lines may need the rate in their name ("Przesyłka 23%"), named so in polish_payments' contract. Ask whether the Temo Online's firmware still keeps this rule.
 - **The receipt's footer:** should it show the invoice's or the order's number (`trftrln`)?
 - **Credit Agricole Raty's payment type:** 5, credit, as the loan pays the shop? Ask the accountant.
