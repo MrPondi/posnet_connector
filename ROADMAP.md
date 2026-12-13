@@ -1,0 +1,115 @@
+# Roadmap
+
+The plan of `posnet_connector`, by phase. Nothing is built yet. Each entry says why it matters and where to start. Remove an entry in the commit that does it, and move its design into CLAUDE.md's Architecture.
+
+## What it is for
+
+A sale to a buyer without a NIP is registered on the fiscal printer before its invoice may exist. ksef_bridge keeps that rule: a Sales Invoice without the buyer's NIP stays a draft until it is submitted, and submitting it prints its receipt, through ksef_bridge's hook `ksef_fiscal_printer`. The whole flow, and how a receipt prints exactly once across a rollback, is in ksef_bridge's [ROADMAP.md](https://github.com/MrPondi/ksef_bridge/blob/version-16/ROADMAP.md) (phase 4, "Fiscal receipts, before sending").
+
+This app is the printer's side: it takes one invoice and prints its receipt on the shop's **Posnet Temo Online**, over the network, as InsERT's Menedżer Urządzeń Zewnętrznych does for Subiekt nexo today. ERPNext runs on the same network as the printer, which is off most of the time: staff turn it on when they submit.
+
+## The contract with ksef_bridge
+
+ksef_bridge's hook, as agreed there; change both apps together:
+
+- **In:** one invoice at a time, as plain data: the lines (name, quantity, gross unit price, gross amount, VAT rate %, discount), the payments (Mode of Payment, amount), and the total. The invoice's company says which printer.
+- **Out**, one of:
+  - **Printed**, with the receipt's number and the printer's unique number;
+  - **Offline**: it couldn't connect, or the printer didn't answer before the receipt began. Nothing was sent. It is normal, as the printer is off most of the time: answered at once, never retried, never an error;
+  - **Refused**: the printer rejected the receipt and it was cancelled, with the printer's code and message. Nothing fiscal was printed;
+  - **Uncertain**: the connection was lost after the receipt began, and its outcome couldn't be read back.
+- **This app never writes the Sales Invoice.** ksef_bridge writes the outcome, and keeps the marker that catches a process killed mid-receipt.
+
+## The printer and the protocol, as read so far
+
+From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the Thermal FV EJ printers; a copy is at `https://www.soft-bit.pl/downloads/all/Posnet/pliki/DBC-I-DEV-45-021_specyfikacja_protokolu_Posnet_w_drukarkach.pdf`). The online printers keep this protocol and add commands. Not yet tried against a printer.
+
+- **The connection:** TCP, port 6666 by default; the printer's configuration printout gives its port. The printer must be set to the POSNET protocol (not THERMAL) and the Windows-1250 code page. It serves one client at a time.
+- **Frames:**
+  - `STX` (02h), the command, `TAB`; then each parameter as a two-letter name and its value, followed by `TAB`; an optional token `@NNNN` (four digits) and `TAB`; then `#`, the CRC16 in hex, and `ETX` (03h).
+  - **The CRC** is CRC-16/XMODEM (CCITT polynomial, initial 0) over everything between `STX` and `#`. Checked against the spec's tables: `Ala ma kota.` gives `2432`.
+  - **Answers:** the command echoed back means done. `?nnnn` is an error number (listed at the end of the spec). A frame of `ERR` answers a malformed frame.
+- **Data types:**
+  - Amounts are in grosze, with no separator.
+  - Quantities are decimal, with `.` or `,`.
+  - Text is Windows-1250; characters above 127 print only if Polish.
+  - Dates are `yyyy-mm-dd`.
+- **Modes:** commands run in order, each answered once done. Only `sprn` and `sdev` can be sent asynchronously, prefixed with `!`, and are answered at once.
+- **A receipt:**
+  - `trinit` starts it: `bm0` online mode, up to 500 lines; `bm1` block mode, up to 157 lines.
+  - `trline` adds a line: `na` name (up to 40 characters), `vt` VAT slot 0–6, `pr` price, `il` quantity (default 1), `wa` the line's total, `rw`/`rp` a discount by amount or percent, `rn` the discount's name, `op` a description (up to 35), `jm` the unit (up to 4).
+  - `trpayment` adds a payment: `ty` 0 cash, 2 card, 3 cheque, 4 voucher, 5 credit, 6 other, 7 voucher, 8 the customer's account; `wa` the amount; `na` its name; `re` change.
+  - `trend` ends it: `to` the fiscal total, which must match; `fp` the payments. **From here the receipt is fiscal.**
+  - `prncancel` (also `trcancel`) voids an open receipt. It prints "ANULOWANY", and is no sale.
+  - Example: `trinit bm0`, `trline naJabłka vt1 pr200 wa200`, `trpayment ty2 wa200`, `trend to200 fp200`.
+- **VAT rates are slots (A–G), not percentages:** `vatget` reads which slot holds which rate, so the map is read from the printer, never put in code. `vatset` is a service matter, not this app's.
+- **Status and recovery:**
+  - `scnt`: the counters. `bn` is the last receipt's number, `nu` the printer's unique number, `rd` the count of daily reports.
+  - `strns`: the transaction. `to` 1 means a receipt is open; `ts` is the kind of document being printed or printed last (16 a receipt, 17 one in block mode); then the rates' totals and the payments.
+  - `rpt @token`: repeats the answer to the command sent with that token. The printer keeps about 32 answers, within 1 KiB.
+  - `sdev`: the device. `sprn`: the mechanism (0 no error, 1 lever up, 2 no access, 3 cover open).
+  - `sid`: the firmware's type and version.
+  - `rtcget`: the printer's clock.
+- **Reports:** `dailyrep`, the daily report, is due after each day with sales.
+- **Lines after the receipt:** `trftrln` prints numbered extra lines, such as the order or transaction number, if the receipt should show the invoice's number.
+- **Online printers' additions** (not in the 2010 spec): `trnipset` puts the buyer's NIP on a receipt, which this app never needs, as only invoices without a NIP are printed. There are also e-receipts.
+
+## Phase 0: foundations
+
+- **The current specification.** Get the programmer's instructions for the Temo Online's firmware (`sid` gives its version) from Posnet: `https://www.posnet.com/dla-programisty`, or wsparcie@posnet.com. Build against that, and note here what differs from the 2010 spec.
+- **A Posnet Printer** per Company (named after it), holding:
+  - `enabled`, the host and the port;
+  - the connect timeout, a few seconds: a printer that is off must be found Offline fast;
+  - the VAT slots, read from the printer with `vatget` (a Read VAT Rates button), never typed;
+  - the payment types: a table of Mode of Payment → POSNET payment type and name.
+
+  Printer configuration lives here, never in code or site config.
+- **The client** (`posnet.py`), plain Python with no Frappe inside, so it can be tested and run alone:
+  - frames, CRC, Windows-1250 (a character it lacks is replaced before sending);
+  - a token on every command, and `rpt` after a reconnect;
+  - timeouts, and one connection at a time, under a lock per printer (Redis) shared by every submit.
+  - It refuses a real connection under `frappe.in_test`.
+- **A fake printer for tests:** a local TCP server that speaks the frames. It keeps an open receipt and the counters, and can drop the connection at any step, refuse with an error, or not answer.
+- **A Test Connection button** on the Posnet Printer. It reads `sid`, `sdev`, `sprn`, `rtcget` and `scnt`, and prints nothing. It says whether the printer is on, its firmware, paper and cover, and how far its clock is from the server's.
+- **CI:** `.github/workflows/ci.yml` installs ERPNext and ksef_bridge from GitHub. Its "Find tests" step fails until the first test exists.
+
+## Phase 1: receipts (the hook)
+
+Built with ksef_bridge's side of phase 4, as the two are tried together.
+
+- **Before a receipt:**
+  - Connect and read `sdev`, `sprn` and `strns`. No connection or no answer means **Offline**.
+  - A receipt left open (`strns` `to` 1, from a crash) is cancelled with `prncancel`: it never ended, so it is no sale. The log says so.
+  - Check that the printer's clock agrees with the server's, as the invoice takes the receipt's date.
+- **The receipt:**
+  - `trinit bm0`.
+  - A `trline` per line: the item's name cut to 40 characters, the VAT slot from the rate, the gross price and quantity, and the line's gross total. A discount goes in `rw`.
+  - A `trpayment` per payment, by its Mode of Payment's type.
+  - `trend`, with the total and the payments.
+  - Then `scnt` for the receipt's number and the printer's unique number: **Printed**.
+- **Checked before sending anything:**
+  - The lines must add up to the total, to the grosz.
+  - Every rate must have a slot, and every Mode of Payment a type.
+  - Otherwise it is Refused, with nothing sent.
+- **A dropped connection, once the receipt began:**
+  - Reconnect a few times within a minute.
+  - Repeat the last answer with `rpt`, and read `strns` and `scnt`.
+    - A receipt counter one higher, with the last document a receipt: **Printed**.
+    - A receipt still open, before `trend`: cancel it with `prncancel` and answer **Refused** ("connection lost; the receipt was cancelled"), so the invoice can be submitted again.
+  - Anything else, or no connection again: **Uncertain**.
+- **The printer's errors** (`?nnnn`, `ERR`) are given back with their descriptions from the spec, in Polish as the printer's documentation has them, for the person who reads them on the invoice.
+- **Logging:** every exchange of a receipt (the frames, without anything secret) is kept for the invoice. Where it is kept is ksef_bridge's call, as the invoice is the one record. Failed exchanges (Refused, Uncertain) are kept in full.
+
+## Later
+
+- **The daily report:** a button on the Posnet Printer for `dailyrep`, or a scheduled one at the end of each day with sales. Who prints it is an Open question.
+- **E-receipts** (e-paragony), if the shop wants them for its online buyers.
+- **Another make of printer** (Novitus, Elzab) would be an app of its own implementing the same hook, not a branch of this one.
+
+## Open questions
+
+- **The firmware and its specification:** which version the Temo Online runs, and the matching programmer's instructions from Posnet.
+- **A printer to try code on:** a non-fiscalised unit or an emulator from Posnet, as the shop's printer prints only real receipts.
+- **The daily report:** printed by staff on the printer, or by this app? Ask the accountant.
+- **The names on the receipt:** the Item's name (stable, at most 40 characters) or the shop's product name? The printer refuses a name it sold before at another VAT rate, so names must not change rate.
+- **The receipt's footer:** should it show the invoice's or the order's number (`trftrln`)?

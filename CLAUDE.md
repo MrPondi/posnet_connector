@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A Frappe/ERPNext app (`posnet_connector`, requires `erpnext` and `ksef_bridge`) that prints the fiscal receipts of Sales Invoices on a Posnet fiscal printer, over the network. It talks the printer's own POSNET protocol on its TCP port, as InsERT's Menedżer Urządzeń Zewnętrznych did for Subiekt nexo, without such a device manager. The shop's printer is a **Posnet Temo Online**, on the same network as ERPNext.
+
+It is the printer half of ksef_bridge's fiscal receipts: ksef_bridge decides which Sales Invoices need a receipt and keeps their fiscal state on the invoice, and calls the hook `ksef_fiscal_printer` while such an invoice is submitted. This app implements that hook, and knows nothing of KSeF.
+
+The repo root is the app dir; the Python package is the nested `posnet_connector/` folder. The Frappe module is `posnet_connector/posnet_connector/` ("Posnet Connector"), which will hold all doctypes.
+
+**Status:** nothing is built yet: the app is its scaffold. [ROADMAP.md](ROADMAP.md) is the implementation plan, with what was read of the POSNET protocol so far. The Architecture below is the design it follows, all of it planned: keep it true as code lands.
+
+## Development setup
+
+The bench is the frappe_docker devcontainer that `development/CLAUDE.md` and ksef_bridge's [CLAUDE.md](../ksef_bridge/CLAUDE.md) describe: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. The one site is `development.localhost` (developer mode, `allow_tests`), company Prestige Garden. The app is in the bench's `apps.txt` but not yet installed on the site: `bench --site development.localhost install-app posnet_connector` when the first doctype lands.
+
+The app is on its own branch `version-16`, like the bench's Frappe 16 and ERPNext 16. ksef_bridge's [ROADMAP.md](../ksef_bridge/ROADMAP.md) (phase 4, "Fiscal receipts, before sending") is the other half of the design: read it before changing what the hook takes or answers.
+
+## Commands
+
+Run bench in the container, from the bench root:
+
+```bash
+docker exec -u frappe -w /workspace/development/frappe-bench frappe_docker_devcontainer-frappe-1 bash -lc '<bench command>'
+```
+
+```bash
+bench --site development.localhost migrate                       # after doctype JSON, custom field or patch changes
+bench --site development.localhost clear-cache
+bench --site development.localhost run-tests --app posnet_connector
+bench build --app posnet_connector
+```
+
+`bench start`'s worker keeps the code it started with: restart bench after changing code a job runs. For a quick script against the site, run a file with `env/bin/python` that `os.chdir("sites")`, then calls `frappe.init("development.localhost")` and `frappe.connect()`; it must be under `/workspace`, and not be named like a standard library module. Delete it after.
+
+Lint/format (in the app dir): `pre-commit run --all-files` (ruff, eslint, prettier); `git add` new files first. Python style: **tabs**, double quotes, line length 110, target py314 (`[tool.ruff]` in `pyproject.toml`).
+
+CI (`.github/workflows/ci.yml`) installs ERPNext and ksef_bridge (`version-16`, from GitHub) and the app on a fresh bench of Frappe `version-16` and runs `run-tests --app posnet_connector`; `linter.yml` runs Frappe's Semgrep rules and pip-audit.
+
+## Roadmap and follow-ups
+
+[ROADMAP.md](ROADMAP.md) is the plan and lists what is still to be built, each entry with why it matters and where to start. Add to it whenever you come across a feature to build, a gap, or a follow-up that the current task won't cover. Put a choice the user or the accountant has to make under Open questions. Remove an entry in the commit that does it.
+
+## Architecture (planned)
+
+- **Where things belong.** ksef_bridge owns the rule (which invoices are printed), the fiscal state on the Sales Invoice, the submit, and everything that makes a receipt print exactly once across a rollback. This app owns the printer: its settings, the protocol, and the answer to one receipt. It never writes the Sales Invoice.
+- **The hook.** `ksef_fiscal_printer` takes one invoice as plain data (lines, payments, total) and answers Printed (the receipt's number, the printer's unique number), Offline (nothing was sent), Refused (the printer's code and message; nothing fiscal was printed) or Uncertain (the connection was lost after the receipt began, and its outcome couldn't be read back).
+- **One Posnet Printer per Company**: host, port, enabled, the VAT slots as the printer has them, the payment types by Mode of Payment. Printer configuration lives there, never in code or site config.
+- **The client** (`posnet.py`) speaks POSNET frames over TCP: CRC-16/XMODEM, Windows-1250, a token on every command. One connection at a time, under one lock. Unreachable before a receipt begins is Offline at once, never retried; a connection dropped after it began is reconnected and the outcome read from the printer.
+
+## Gotchas
+
+- **Every receipt on a fiscalised printer is real**, with legal weight: it can't be undone. There is no test mode. Never print on the shop's printer to try code; a non-fiscal printout (`formstart`) is the safe way to check the connection.
+- Tests never reach a printer: they run against a fake printer (a local TCP server that speaks the frames), and the client refuses a real connection under `frappe.in_test`. Tests that log errors patch `frappe.log_error` (the Error Log outlives the rollback).
+- **The protocol has no password and no encryption.** Never forward the printer's port outside the shop's network.
+- The printer serves one client at a time: while Subiekt nexo's device manager holds it, ERPNext can't print, and the other way round.
+- POSNET text is Windows-1250. A character it lacks must be replaced before sending, or the receipt garbles or is refused.
+- The 2010 protocol specification read so far is for the Thermal printers; the Temo Online's own programmer's instructions, for its firmware, are the source of truth (ROADMAP.md).
+- Frappe 16's `IntegrationTestCase` rolls back once a test class is done, not after each test. Never import `erpnext.tests.utils`: it commits ERPNext's whole set of test records.
+- Don't hand-edit inside a doctype's auto-generated `DF` types block: export it with `TypeExporter(frappe.get_doc("DocType", name)).export_types()` (`frappe.types.exporter`) and let ruff format it.

@@ -1,6 +1,12 @@
 ### Posnet Connector
 
-Prints the fiscal receipts of ERPNext Sales Invoices on a Posnet fiscal printer, over the network
+Prints the fiscal receipts of ERPNext Sales Invoices on a [Posnet](https://www.posnet.com.pl/) fiscal printer, over the network: the printer's own POSNET protocol on its TCP port, with no device manager in between.
+
+It is the printer half of [ksef_bridge](https://github.com/MrPondi/ksef_bridge). ksef_bridge decides which Sales Invoices need a receipt (every one without the buyer's NIP) and keeps their fiscal state on the invoice; submitting such an invoice calls ksef_bridge's hook `ksef_fiscal_printer`, which this app implements.
+
+> **Status:** nothing is built yet. [ROADMAP.md](ROADMAP.md) is the plan, with what was read of the POSNET protocol so far.
+
+It needs ERPNext and ksef_bridge.
 
 ### Installation
 
@@ -8,6 +14,8 @@ You can install this app using the [bench](https://github.com/frappe/bench) CLI:
 
 ```bash
 cd $PATH_TO_YOUR_BENCH
+bench get-app erpnext --branch version-16
+bench get-app https://github.com/MrPondi/ksef_bridge --branch version-16
 bench get-app $URL_OF_THIS_REPO --branch version-16
 bench install-app posnet_connector
 ```
@@ -27,6 +35,13 @@ Pre-commit is configured to use the following tools for checking and formatting 
 - eslint
 - prettier
 - pyupgrade
+
+### CI
+
+This app can use GitHub Actions for CI. The following workflows are configured:
+
+- CI: Installs this app and runs unit tests on every push to `version-16` branch.
+- Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
 
 ### License
 
