@@ -9,8 +9,8 @@ app_license = "gpl-3.0"
 # ------------------
 
 # Sales Invoices and Companies are ERPNext's; the receipts this app prints are asked for by
-# ksef_bridge, through its hook `ksef_fiscal_printer`
-required_apps = ["erpnext", "MrPondi/ksef_bridge"]
+# polish_payments, through its hook `fiscal_printer`
+required_apps = ["erpnext", "MrPondi/polish_payments"]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [

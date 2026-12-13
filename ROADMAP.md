@@ -4,21 +4,26 @@ The plan of `posnet_connector`, by phase. Nothing is built yet. Each entry says 
 
 ## What it is for
 
-A sale to a buyer without a NIP is registered on the fiscal printer before its invoice may exist. ksef_bridge keeps that rule: a Sales Invoice without the buyer's NIP stays a draft until it is submitted, and submitting it prints its receipt, through ksef_bridge's hook `ksef_fiscal_printer`. The whole flow, and how a receipt prints exactly once across a rollback, is in ksef_bridge's [ROADMAP.md](https://github.com/MrPondi/ksef_bridge/blob/version-16/ROADMAP.md) (phase 4, "Fiscal receipts, before sending").
+A sale to a buyer without a NIP is registered on the fiscal printer before its invoice may exist. polish_payments makes an order's Sales Invoice once the order is paid in full, and keeps it as a draft when the order has no NIP. It keeps the rule: submitting such a draft prints its receipt, through its hook `fiscal_printer`. ksef_bridge then sends every submitted invoice to KSeF and emails it to the customer, with no check of the receipt, so this app doesn't depend on it. Printing happens only while polish_payments' switch is on ("consumer invoices as drafts, printed on submit"); until the old finance program is retired it is off, and every invoice is submitted with nothing printed. This app doesn't check it, as polish_payments calls the hook only while it is on. The whole flow, and how a receipt prints exactly once across a rollback, is in polish_payments' [ROADMAP.md](https://github.com/MrPondi/polish_payments/blob/version-16/ROADMAP.md) ("Invoices once an order is paid in full, and their fiscal receipts").
 
 This app is the printer's side: it takes one invoice and prints its receipt on the shop's **Posnet Temo Online**, over the network, as InsERT's Menedżer Urządzeń Zewnętrznych does for Subiekt nexo today. ERPNext runs on the same network as the printer, which is off most of the time: staff turn it on when they submit.
 
-## The contract with ksef_bridge
+## The contract with polish_payments
 
-ksef_bridge's hook, as agreed there; change both apps together:
+polish_payments' hook, as agreed there; change both apps together. This app is built once polish_payments has the hook; the hook's data is agreed first, so this app needn't wait for the rest of polish_payments' side. What is still to settle is listed there ("The hook is agreed first").
 
-- **In:** one invoice at a time, as plain data: the lines (name, quantity, gross unit price, gross amount, VAT rate %, discount), the payments (Mode of Payment, amount), and the total. The invoice's company says which printer.
-- **Out**, one of:
-  - **Printed**, with the receipt's number and the printer's unique number;
+- **In:** one invoice at a time, as plain data: the company (which says the printer), the lines (name, quantity, gross unit price, gross amount, VAT rate %, discount), the payments (Mode of Payment, amount), and the total. The payments are the invoice's allocated advances, each by its Payment Entry's Mode of Payment, as the shop's invoices have no payments of their own.
+- **Out**, one of, each with the exchange's log (polish_payments keeps it on the invoice):
+  - **Printed**, with the receipt's number, its date and time (the invoice takes them), and the printer's unique number;
   - **Offline**: it couldn't connect, or the printer didn't answer before the receipt began. Nothing was sent. It is normal, as the printer is off most of the time: answered at once, never retried, never an error;
-  - **Refused**: the printer rejected the receipt and it was cancelled, with the printer's code and message. Nothing fiscal was printed;
+  - **Refused**: nothing fiscal was printed, with the reason and its category (below): this app's own checks refused the invoice before sending (no code), or the printer rejected the receipt and it was cancelled (the printer's code and message);
   - **Uncertain**: the connection was lost after the receipt began, and its outcome couldn't be read back.
-- **This app never writes the Sales Invoice.** ksef_bridge writes the outcome, and keeps the marker that catches a process killed mid-receipt.
+- **Every failure has one of three categories** (decided), which polish_payments writes on the invoice and this app's banner shows:
+  1. **Invalid invoice**: this app's checks, before anything is sent (the lines don't add up to the total, a VAT rate without a slot, a Mode of Payment without a type). A bulk Submit carries on with the next invoice.
+  2. **Printer failed**: Offline, Uncertain, or a Refused by the printer. A bulk Submit stops: the rest of the run aren't sent.
+  3. **Not tried**: an earlier invoice of the run failed at the printer (2), so nothing was sent for this one. polish_payments answers it without calling the hook.
+- **This app never writes the Sales Invoice.** polish_payments writes the outcome, and keeps the marker that catches a process killed mid-receipt.
+- **A bulk Submit tries the printer once.** The first failure at the printer makes the rest of the run fail without connecting again (polish_payments remembers it), so a batch never waits out a timeout per invoice.
 
 ## The printer and the protocol, as read so far
 
@@ -61,7 +66,7 @@ From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the
   - `enabled`, the host and the port;
   - the connect timeout, a few seconds: a printer that is off must be found Offline fast;
   - the VAT slots, read from the printer with `vatget` (a Read VAT Rates button), never typed;
-  - the payment types: a table of Mode of Payment → POSNET payment type and name.
+  - the payment types: a table of Mode of Payment → POSNET payment type and name. Przelewy24 is type 2, card (decided); Credit Agricole Raty is an Open question.
 
   Printer configuration lives here, never in code or site config.
 - **The client** (`posnet.py`), plain Python with no Frappe inside, so it can be tested and run alone:
@@ -71,11 +76,11 @@ From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the
   - It refuses a real connection under `frappe.in_test`.
 - **A fake printer for tests:** a local TCP server that speaks the frames. It keeps an open receipt and the counters, and can drop the connection at any step, refuse with an error, or not answer.
 - **A Test Connection button** on the Posnet Printer. It reads `sid`, `sdev`, `sprn`, `rtcget` and `scnt`, and prints nothing. It says whether the printer is on, its firmware, paper and cover, and how far its clock is from the server's.
-- **CI:** `.github/workflows/ci.yml` installs ERPNext and ksef_bridge from GitHub. Its "Find tests" step fails until the first test exists.
+- **CI:** `.github/workflows/ci.yml` installs ERPNext, woocommerce_conduit and polish_payments from GitHub. Its "Find tests" step fails until the first test exists.
 
 ## Phase 1: receipts (the hook)
 
-Built with ksef_bridge's side of phase 4, as the two are tried together.
+Built once polish_payments has the hook, and tried together with it.
 
 - **Before a receipt:**
   - Connect and read `sdev`, `sprn` and `strns`. No connection or no answer means **Offline**.
@@ -98,7 +103,8 @@ Built with ksef_bridge's side of phase 4, as the two are tried together.
     - A receipt still open, before `trend`: cancel it with `prncancel` and answer **Refused** ("connection lost; the receipt was cancelled"), so the invoice can be submitted again.
   - Anything else, or no connection again: **Uncertain**.
 - **The printer's errors** (`?nnnn`, `ERR`) are given back with their descriptions from the spec, in Polish as the printer's documentation has them, for the person who reads them on the invoice.
-- **Logging:** every exchange of a receipt (the frames, without anything secret) is kept for the invoice. Where it is kept is ksef_bridge's call, as the invoice is the one record. Failed exchanges (Refused, Uncertain) are kept in full.
+- **Logging:** every exchange of a receipt (the frames, without anything secret) is kept for the invoice. polish_payments keeps it in the invoice's log field, from the hook's answer. Failed exchanges (Refused, Uncertain) are kept in full.
+- **The error banner on the Sales Invoice** (decided): this app's form script for Sales Invoice (`doctype_js` in `hooks.py`) shows the last failure as a red banner at the top of the form (`frm.dashboard.set_headline_alert`), from the fields polish_payments writes: the category, in words staff understand (the invoice is invalid, the printer failed, not tried as an earlier invoice failed), and the message, with the printer's error described. It only reads the invoice, and shows nothing once it is Printed or submitted.
 
 ## Later
 
@@ -113,3 +119,4 @@ Built with ksef_bridge's side of phase 4, as the two are tried together.
 - **The daily report:** printed by staff on the printer, or by this app? Ask the accountant.
 - **The names on the receipt:** the Item's name (stable, at most 40 characters) or the shop's product name? The printer refuses a name it sold before at another VAT rate, so names must not change rate.
 - **The receipt's footer:** should it show the invoice's or the order's number (`trftrln`)?
+- **Credit Agricole Raty's payment type:** 5, credit, as the loan pays the shop? Ask the accountant.

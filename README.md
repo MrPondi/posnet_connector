@@ -2,11 +2,11 @@
 
 Prints the fiscal receipts of ERPNext Sales Invoices on a [Posnet](https://www.posnet.com.pl/) fiscal printer, over the network: the printer's own POSNET protocol on its TCP port, with no device manager in between.
 
-It is the printer half of [ksef_bridge](https://github.com/MrPondi/ksef_bridge). ksef_bridge decides which Sales Invoices need a receipt (every one without the buyer's NIP) and keeps their fiscal state on the invoice; submitting such an invoice calls ksef_bridge's hook `ksef_fiscal_printer`, which this app implements.
+It is the printer half of [polish_payments](https://github.com/MrPondi/polish_payments)' fiscal receipts. polish_payments makes the shop's Sales Invoices once an order is paid, decides which need a receipt (every one without the buyer's NIP) and keeps their fiscal state on the invoice; submitting such an invoice calls polish_payments' hook `fiscal_printer`, which this app implements.
 
 > **Status:** nothing is built yet. [ROADMAP.md](ROADMAP.md) is the plan, with what was read of the POSNET protocol so far.
 
-It needs ERPNext and ksef_bridge.
+It needs ERPNext and polish_payments (which needs woocommerce_conduit).
 
 ### Installation
 
@@ -15,7 +15,8 @@ You can install this app using the [bench](https://github.com/frappe/bench) CLI:
 ```bash
 cd $PATH_TO_YOUR_BENCH
 bench get-app erpnext --branch version-16
-bench get-app https://github.com/MrPondi/ksef_bridge --branch version-16
+bench get-app https://github.com/MrPondi/woocommerce_conduit --branch develop
+bench get-app https://github.com/MrPondi/polish_payments --branch version-16
 bench get-app $URL_OF_THIS_REPO --branch version-16
 bench install-app posnet_connector
 ```
