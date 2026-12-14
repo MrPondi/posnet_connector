@@ -83,18 +83,19 @@ From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the
   - `sdev`: the device. `sprn`: the mechanism (0 no error, 1 lever up, 2 no access, 3 cover open).
   - `sid`: the firmware's type and version.
   - `rtcget`: the printer's clock.
-- **Reports:** `dailyrep`, the daily report, is due after each day with sales.
+- **Reports:** `dailyrep`, the daily report, is due after each day with sales. Staff print it on the printer (Not planned).
 - **Lines after the receipt:** `trftrln` prints numbered extra lines in the footer. The receipt shows the shop's order number there, and nothing else (decided).
 - **Online printers' additions** (not in the 2010 spec): `trnipset` puts the buyer's NIP on a receipt, which this app never needs, as only sales without a NIP are printed. There are also e-receipts.
 
 ## Phase 0: foundations
 
-- **The current specification.** Get the programmer's instructions for the Temo Online's firmware (`sid` gives its version) from Posnet: `https://www.posnet.com/dla-programisty`, or wsparcie@posnet.com. Build against that, and note here what differs from the 2010 spec.
+- **The current specification.** Get the programmer's instructions for the Temo Online's firmware (`sid` gives its version) from Posnet: `https://www.posnet.com/dla-programisty`, or wsparcie@posnet.com. Build against that, and note here what differs from the 2010 spec. The documentation is on its way; until it comes, the client follows the 2010 spec.
+- **No printer to try code on** (decided): the shop gets no non-fiscalised unit or emulator, so the app is built against the documentation and the fake printer alone. The first contact with the shop's printer is the Test Connection button, which prints nothing; the first receipt it prints is a real sale, printed with a person watching it.
 - **A Posnet Printer** per Company (named after it), holding:
-  - `enabled`, the host and the port;
+  - `enabled`, the host and the port, both entered on the form (the port defaults to the printer's 6666): the shop's printer's address is never in code;
   - the connect timeout, a few seconds: a printer that is off must be found Offline fast;
   - the VAT slots, read from the printer with `vatget` (a Read VAT Rates button), never typed;
-  - the payment types: a table of Mode of Payment → POSNET payment type and name. Przelewy24 is type 2, card (decided); Credit Agricole Raty is an Open question.
+  - the payment types: a table of Mode of Payment → POSNET payment type and name, which staff can change (decided). A new Posnet Printer comes with it filled in, for the Modes of Payment that exist: Przelewy24 → 2, card (decided); Credit Agricole Raty → 5, credit; Przelew bankowy (polish_payments' bank transfer) → 8, the transfer type (its number checked against the Temo Online's documentation); ERPNext's Cash → 0. A Mode of Payment without a row is Refused, invalid order.
 
   Printer configuration lives here, never in code or site config.
 - **The client** (`posnet.py`), plain Python with no Frappe inside, so it can be tested and run alone:
@@ -103,7 +104,7 @@ From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the
   - timeouts, and one connection at a time, under a lock per printer (Redis) shared by every print.
   - It refuses a real connection under `frappe.in_test`.
 - **A fake printer for tests:** a local TCP server that speaks the frames. It keeps an open receipt and the counters, and can drop the connection at any step, refuse with an error, or not answer.
-- **A Test Connection button** on the Posnet Printer. It reads `sid`, `sdev`, `sprn`, `rtcget` and `scnt`, and prints nothing. It says whether the printer is on, its firmware, paper and cover, and how far its clock is from the server's.
+- **A Test Connection button** on the Posnet Printer, to the host and port on the form. It reads `sid`, `sdev`, `sprn`, `rtcget` and `scnt`, and prints nothing. It says whether the printer is on, its firmware, paper and cover, and how far its clock is from the server's.
 - **CI:** `.github/workflows/ci.yml` installs ERPNext, woocommerce_conduit and polish_payments from GitHub. Its "Find tests" step fails until the first test exists.
 
 ## Phase 1: receipts (the hook)
@@ -139,13 +140,13 @@ Built against the contract above, with a fake polish_payments call in the tests;
 
 ## Later
 
-- **The daily report:** a button on the Posnet Printer for `dailyrep`, or a scheduled one at the end of each day with sales. Who prints it is an Open question.
 - **E-receipts** (e-paragony), if the shop wants them for its online buyers.
 - **Another make of printer** (Novitus, Elzab) would be an app of its own implementing the same hook, not a branch of this one.
 
 ## Open questions
 
-- **The firmware and its specification:** which version the Temo Online runs, and the matching programmer's instructions from Posnet.
-- **A printer to try code on:** a non-fiscalised unit or an emulator from Posnet, as the shop's printer prints only real receipts.
-- **The daily report:** printed by staff on the printer, or by this app? Ask the accountant.
-- **Credit Agricole Raty's payment type:** 5, credit, as the loan pays the shop? Ask the accountant.
+- **The firmware and its specification:** which version the Temo Online runs, and the matching programmer's instructions from Posnet (on their way).
+
+## Not planned
+
+- **The daily report** (`dailyrep`): staff print it on the printer themselves (decided), so this app has no button or schedule for it.
