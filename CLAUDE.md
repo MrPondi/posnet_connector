@@ -37,7 +37,7 @@ bench build --app posnet_connector
 
 Lint/format (in the app dir): `pre-commit run --all-files` (ruff, eslint, prettier); `git add` new files first. Python style: **tabs**, double quotes, line length 110, target py314 (`[tool.ruff]` in `pyproject.toml`).
 
-CI calls the custom apps' shared workflows in woocommerce_conduit (`.github/workflows/` there, `@develop`; see its `.github/shared-ci/README.md`). `ci.yml` installs ERPNext, woocommerce_conduit (`develop`), polish_payments (`version-16`) and the app on the Frappe and ERPNext versions pinned in conduit's `versions.yml` (v16.65.0 / v16.63.0, what the bench runs), then runs `run-tests --app posnet_connector`; `linter.yml` runs pre-commit, Frappe's Semgrep rules and pip-audit. prestige_garden's Integration also installs this app with all the others.
+CI calls the custom apps' shared workflows in woocommerce_conduit (`.github/workflows/` there, `@version-16`; see its `.github/shared-ci/README.md`). `ci.yml` installs ERPNext, woocommerce_conduit (`version-16`), polish_payments (`version-16`) and the app on the Frappe and ERPNext versions pinned in conduit's `versions.yml` (v16.65.0 / v16.63.0, what the bench runs), then runs `run-tests --app posnet_connector`; `linter.yml` runs pre-commit, Frappe's Semgrep rules and pip-audit. prestige_garden's Integration also installs this app with all the others.
 
 ## Roadmap and follow-ups
 
