@@ -1,7 +1,9 @@
 app_name = "posnet_connector"
 app_title = "Posnet Connector"
 app_publisher = "Karol Parzonka"
-app_description = "Prints the fiscal receipts of ERPNext Sales Invoices on a Posnet fiscal printer, over the network"
+app_description = (
+	"Prints the fiscal receipts of ERPNext Sales Invoices on a Posnet fiscal printer, over the network"
+)
 app_email = "me@pondi.dev"
 app_license = "gpl-3.0"
 
