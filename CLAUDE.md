@@ -14,7 +14,7 @@ The repo root is the app dir; the Python package is the nested `posnet_connector
 
 ## Development setup
 
-The bench is the frappe_docker devcontainer: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. The one site is `development.localhost` (developer mode, `allow_tests`), company Prestige Garden. The app is in the bench's `apps.txt` but not installed on the site yet: `bench --site development.localhost install-app posnet_connector` when the first doctype lands.
+The bench is the frappe_docker devcontainer: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. Its site, `development.localhost`, holds production data: read it only, never migrate it, write to it or run tests on it. Install the app and run its tests on a throwaway site.
 
 polish_payments' [ROADMAP.md](../polish_payments/ROADMAP.md) ("Invoices once an order is paid in full, and their fiscal receipts") is the other half of the design: read it before changing what the hook takes or answers.
 
@@ -27,13 +27,13 @@ docker exec -u frappe -w /workspace/development/frappe-bench frappe_docker_devco
 ```
 
 ```bash
-bench --site development.localhost migrate                       # after doctype JSON, custom field or patch changes
-bench --site development.localhost clear-cache
-bench --site development.localhost run-tests --app posnet_connector
+bench --site <test site> migrate                       # after doctype JSON, custom field or patch changes
+bench --site <test site> clear-cache
+bench --site <test site> run-tests --app posnet_connector
 bench build --app posnet_connector
 ```
 
-`bench start`'s worker keeps the code it started with: restart bench after changing code a job runs. For a quick script against the site, run a file with `env/bin/python` that `os.chdir("sites")`, then calls `frappe.init("development.localhost")` and `frappe.connect()`; it must be under `/workspace`, and not be named like a standard library module. Delete it after.
+`bench start`'s worker keeps the code it started with: restart bench after changing code a job runs. For a quick script against a test site, run a file with `env/bin/python` that `os.chdir("sites")`, then calls `frappe.init("<test site>")` and `frappe.connect()`; it must be under `/workspace`, and not be named like a standard library module. Delete it after.
 
 Lint/format (in the app dir): `pre-commit run --all-files` (ruff, eslint, prettier); `git add` new files first. Python style: **tabs**, double quotes, line length 110, target py314 (`[tool.ruff]` in `pyproject.toml`).
 
