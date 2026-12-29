@@ -14,9 +14,9 @@ The repo root is the app dir; the Python package is the nested `posnet_connector
 
 ## Development setup
 
-The bench is the frappe_docker devcontainer that `development/CLAUDE.md` and polish_payments' [CLAUDE.md](../polish_payments/CLAUDE.md) describe: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. The one site is `development.localhost` (developer mode, `allow_tests`), company Prestige Garden. The app is in the bench's `apps.txt` but not yet installed on the site: `bench --site development.localhost install-app posnet_connector` when the first doctype lands.
+The bench is the frappe_docker devcontainer: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. The one site is `development.localhost` (developer mode, `allow_tests`), company Prestige Garden. The app is in the bench's `apps.txt` but not installed on the site yet: `bench --site development.localhost install-app posnet_connector` when the first doctype lands.
 
-The app is on its own branch `version-16`, like the bench's Frappe 16 and ERPNext 16. polish_payments' [ROADMAP.md](../polish_payments/ROADMAP.md) ("Invoices once an order is paid in full, and their fiscal receipts") is the other half of the design: read it before changing what the hook takes or answers.
+polish_payments' [ROADMAP.md](../polish_payments/ROADMAP.md) ("Invoices once an order is paid in full, and their fiscal receipts") is the other half of the design: read it before changing what the hook takes or answers.
 
 ## Commands
 
@@ -37,7 +37,7 @@ bench build --app posnet_connector
 
 Lint/format (in the app dir): `pre-commit run --all-files` (ruff, eslint, prettier); `git add` new files first. Python style: **tabs**, double quotes, line length 110, target py314 (`[tool.ruff]` in `pyproject.toml`).
 
-CI calls the custom apps' shared workflows in woocommerce_conduit (`.github/workflows/` there, `@version-16`; see its `.github/shared-ci/README.md`). `ci.yml` installs ERPNext, woocommerce_conduit (`version-16`), polish_payments (`version-16`) and the app on the Frappe and ERPNext versions pinned in conduit's `versions.yml` (v16.65.0 / v16.63.0, what the bench runs), then runs `run-tests --app posnet_connector`; `linter.yml` runs pre-commit, Frappe's Semgrep rules and pip-audit. prestige_garden's Integration also installs this app with all the others.
+CI calls the custom apps' shared workflows in woocommerce_conduit (`.github/workflows/` there, `@version-16`; see its `.github/shared-ci/README.md`). `ci.yml` installs the app with ERPNext, woocommerce_conduit and polish_payments (both `version-16`) on the Frappe and ERPNext versions pinned in conduit's `versions.yml`, what the bench runs, then runs its tests; `linter.yml` runs pre-commit, Frappe's Semgrep rules and pip-audit. prestige_garden's Integration also installs this app with all the others.
 
 ## Roadmap and follow-ups
 

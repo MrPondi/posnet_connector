@@ -2,7 +2,7 @@
 
 Prints the fiscal receipts of ERPNext Sales Invoices on a [Posnet](https://www.posnet.com.pl/) fiscal printer, over the network: the printer's own POSNET protocol on its TCP port, with no device manager in between.
 
-It is the printer half of [polish_payments](https://github.com/MrPondi/polish_payments)' fiscal receipts. polish_payments makes the shop's Sales Invoices once an order is paid, decides which need a receipt (every one without the buyer's NIP) and keeps their fiscal state on the invoice; submitting such an invoice calls polish_payments' hook `fiscal_printer`, which this app implements.
+It is the printer half of [polish_payments](https://github.com/MrPondi/polish_payments)' fiscal receipts. polish_payments makes the shop's Sales Invoices once an order is paid, and decides which sales need a receipt first (those without the buyer's NIP). Such an order waits as a Fiscal Receipt; printing one calls polish_payments' hook `fiscal_printer`, which this app implements, and its Sales Invoice is made after it.
 
 > **Status:** nothing is built yet. [ROADMAP.md](ROADMAP.md) is the plan, with what was read of the POSNET protocol so far.
 
