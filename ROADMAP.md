@@ -10,7 +10,7 @@ This app is the printer's side: it takes one Fiscal Receipt and prints it on the
 
 ## The contract with polish_payments
 
-polish_payments' hook, agreed with the user (2026-12-13), changed for the Fiscal Receipt (2026-12-14). This is a copy of polish_payments' [ROADMAP.md](https://github.com/MrPondi/polish_payments/blob/version-16/ROADMAP.md) ("The hook is agreed first"): change both together. This app is built against it, without waiting for the rest of polish_payments' side.
+polish_payments' hook. This is a copy of polish_payments' [ROADMAP.md](https://github.com/MrPondi/polish_payments/blob/version-16/ROADMAP.md) ("The hook is agreed first"): change both together. This app is built against it, without waiting for the rest of polish_payments' side.
 
 ```python
 # this app's hooks.py; polish_payments calls the last app's: frappe.get_hooks("fiscal_printer")[-1]
@@ -105,7 +105,6 @@ From Posnet's "Specyfikacja protokołu POSNET" (DBC-I-DEV-45 v021, 2010, for the
   - It refuses a real connection under `frappe.in_test`.
 - **A fake printer for tests:** a local TCP server that speaks the frames. It keeps an open receipt and the counters, and can drop the connection at any step, refuse with an error, or not answer.
 - **A Test Connection button** on the Posnet Printer, to the host and port on the form. It reads `sid`, `sdev`, `sprn`, `rtcget` and `scnt`, and prints nothing. It says whether the printer is on, its firmware, paper and cover, and how far its clock is from the server's.
-- **CI:** `.github/workflows/ci.yml` installs ERPNext, woocommerce_conduit and polish_payments from GitHub. Its "Find tests" step fails until the first test exists.
 
 ## Phase 1: receipts (the hook)
 
