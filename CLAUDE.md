@@ -14,7 +14,7 @@ The repo root is the app dir; the Python package is the nested `posnet_connector
 
 ## Development setup
 
-The bench is the frappe_docker devcontainer: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. Its site, `development.localhost`, holds production data: read it only, never migrate it, write to it or run tests on it. Install the app and run its tests on a throwaway site.
+The bench is the frappe_docker devcontainer: edit from the host (`/home/dev/workspace/frappe_docker/development/frappe-bench/apps/posnet_connector`, where git is), run bench only in the container `frappe_docker_devcontainer-frappe-1` (bench at `/workspace/development/frappe-bench`), start it with `/home/dev/workspace/frappe_docker/development/start-frappe.sh`. Its site, `development.localhost`, is a test site, not production: it may be migrated and written to. The shop's printer is real, though: never print on it from there. Run the app's tests on a throwaway site.
 
 polish_payments' [ROADMAP.md](../polish_payments/ROADMAP.md) ("Invoices once an order is paid in full, and their fiscal receipts") is the other half of the design: read it before changing what the hook takes or answers.
 
@@ -60,3 +60,7 @@ CI calls the custom apps' shared workflows in woocommerce_conduit (`.github/work
 - The 2010 protocol specification read so far is for the Thermal printers; the Temo Online's own programmer's instructions, for its firmware, are the source of truth (ROADMAP.md).
 - Frappe 16's `IntegrationTestCase` rolls back once a test class is done, not after each test. Never import `erpnext.tests.utils`: it commits ERPNext's whole set of test records.
 - Don't hand-edit inside a doctype's auto-generated `DF` types block: export it with `TypeExporter(frappe.get_doc("DocType", name)).export_types()` (`frappe.types.exporter`) and let ruff format it.
+
+## Shared notes
+
+Rules shared by every app of this bench (new sites, live tests) are in `/home/dev/workspace/frappe_docker/development/CLAUDE.md`. A worktree doesn't load them by itself: read that file before starting.
